@@ -488,7 +488,7 @@ fn operand_repeatability(expression: &AnyJsExpression) -> Option<OperandRepeatab
             return Some(OperandRepeatability::DefinitelyNonIdempotent);
         }
 
-        if JsCallExpression::can_cast(node.kind())
+        if JsCallExpression::cast_ref(&node).is_some_and(|call| !is_math_min_or_max_call(&call))
             || JsImportCallExpression::can_cast(node.kind())
             || JsNewExpression::can_cast(node.kind())
         {
@@ -501,6 +501,42 @@ fn operand_repeatability(expression: &AnyJsExpression) -> Option<OperandRepeatab
     } else {
         OperandRepeatability::Idempotent
     })
+}
+
+fn is_math_min_or_max_call(call: &JsCallExpression) -> bool {
+    if call.is_optional() {
+        return false;
+    }
+
+    let Ok(callee) = call.callee() else {
+        return false;
+    };
+    let Some(member) = AnyJsMemberExpression::cast(callee.omit_parentheses().into_syntax()) else {
+        return false;
+    };
+    if member.is_optional() {
+        return false;
+    }
+    let Some(member_name) = member.member_name() else {
+        return false;
+    };
+    if !matches!(member_name.text(), "min" | "max") {
+        return false;
+    }
+
+    member
+        .object()
+        .ok()
+        .and_then(|object| {
+            object
+                .omit_parentheses()
+                .as_js_identifier_expression()?
+                .name()
+                .ok()?
+                .name()
+                .ok()
+        })
+        .is_some_and(|name| name.text() == "Math")
 }
 
 /// Removes trivia from an operand before inserting it into `Math.min()`/`Math.max()`.

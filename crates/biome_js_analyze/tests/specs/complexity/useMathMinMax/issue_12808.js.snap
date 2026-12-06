@@ -1,0 +1,30 @@
+---
+source: crates/biome_js_analyze/tests/spec_tests.rs
+expression: issue_12808.js
+---
+# Input
+```js
+/* should generate diagnostics */
+Math.min(a, b) < c ? Math.min(a, b) : c;
+```
+
+# Diagnostics
+```
+issue_12808.js:2:1 lint/complexity/useMathMinMax  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This ternary is selecting the smaller of the same two operands, which can be simplified.
+  
+    1 │ /* should generate diagnostics */
+  > 2 │ Math.min(a, b) < c ? Math.min(a, b) : c;
+      │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  
+  i Dedicated min/max functions like Math.min() are clearer and more concise for this purpose.
+  
+  i Unsafe fix: Use Math.min() instead.
+  
+     1  1 │   /* should generate diagnostics */
+     2    │ - Math.min(a,·b)·<·c·?·Math.min(a,·b)·:·c;
+        2 │ + Math.min(Math.min(a,·b)·,·c);
+  
+
+```
