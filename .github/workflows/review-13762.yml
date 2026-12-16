@@ -18,13 +18,5 @@ jobs:
           set -euo pipefail
           cargo test --locked -p biome_package
           suite=(cargo test --locked -p biome_js_analyze --test spec_tests -- specs::correctness::no_undeclared_dependencies::)
-          dir=crates/biome_js_analyze/tests/specs/correctness/noUndeclaredDependencies
-          INSTA_UPDATE=new "${suite[@]}" || test -f "$dir/typesOnly.ts.snap.new"
-          for name in typesOnly mixedEngine caretEngine typesDependency noHost; do
-            snap="$dir/$name.ts.snap"
-            mv "$snap.new" "$snap"
-            echo "BEGIN-$name"
-            cat "$snap"
-            echo "END-$name"
-          done
-          INSTA_UPDATE=no "${suite[@]}"
+          INSTA_UPDATE=no "${suite[@]}" | tee "$RUNNER_TEMP/results"
+          grep -q "31 passed; 0 failed" "$RUNNER_TEMP/results"

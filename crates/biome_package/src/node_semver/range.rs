@@ -451,10 +451,32 @@ impl Range {
     }
 }
 
+/// Validate the entire wildcard suffix before the tolerant parser can discard it.
+fn engine_version_prefix(token: &str) -> Result<&str, RangeError> {
+    let mut prefix = token;
+    while let Some((rest, last)) = prefix.rsplit_once('.') {
+        if !is_wildcard(last) {
+            break;
+        }
+        prefix = rest;
+    }
+    if prefix.is_empty()
+        || prefix.split('.').any(|part| part.is_empty() || is_wildcard(part))
+        || (prefix != token && count_dots(token) > 2)
+    {
+        return Err(RangeError::InvalidFormat);
+    }
+    Ok(prefix)
+}
+
 fn parse_comparator_set<const STRICT: bool>(
     mut input: &str,
 ) -> Result<Vec<Comparator>, RangeError> {
     if let Some((before, after)) = input.split_once(" - ") {
+        if STRICT {
+            engine_version_prefix(before)?;
+            engine_version_prefix(after)?;
+        }
         return parse_hyphen_range(before, after);
     }
 
@@ -485,14 +507,11 @@ fn parse_comparator_set<const STRICT: bool>(
         }
 
         let mut token = &remainder[..version_end];
-        if STRICT && matches!(operator, RangeOperator::Caret) {
-            // A trailing wildcard has the same caret bounds as an omitted component.
-            if let Some((prefix, "x" | "X")) = token.rsplit_once('.') {
-                token = match prefix.split_once('.') {
-                    Some((major, "x" | "X")) => major,
-                    Some((_, minor)) if minor.contains('.') => return Err(RangeError::InvalidFormat),
-                    _ => prefix,
-                };
+        if STRICT {
+            let prefix = engine_version_prefix(token)?;
+            if matches!(operator, RangeOperator::Caret) {
+                // Trailing wildcards have the same caret bounds as omitted components.
+                token = prefix;
             }
         }
         match parse_version_string(&mut set, operator, token) {
@@ -802,16 +821,14 @@ fn is_wildcard(component: &str) -> bool {
         && chars.next().is_none()
 }
 
-#[cfg(test)]
-#[path = "range.tests.rs"]
-mod tests;
-
 #[test]
 fn constrained_engine_ranges() {
     for range in [
         "^1.80.0",
         "^1.x.x",
         "^1.X.X",
+        "^1.*",
+        "^1.80.*",
         "^1.80.x",
         "^1.80.0 || ^2.0.0",
     ] {
@@ -826,9 +843,17 @@ fn constrained_engine_ranges() {
         "^1.80.0 || *",
         "^1.80.0 junk",
         "bad ^1.0.0",
+        "1.x.junk",
+        "1.",
+        "^1.x.2",
+        "1.2.3.x",
         "^1.0.0 >",
     ] {
         assert!(!Range::is_constrained_engine(range), "{range}");
     }
     assert!("^1.80.0 junk".parse::<Range>().is_ok());
 }
+
+#[cfg(test)]
+#[path = "range.tests.rs"]
+mod tests;
