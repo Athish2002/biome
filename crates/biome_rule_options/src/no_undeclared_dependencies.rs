@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct NoUndeclaredDependenciesOptions {
+    /// Ignore these exact package names, including imports from their subpaths.
+    #[serde(skip_serializing_if = "Option::<_>::is_none")]
+    pub ignore: Option<Vec<String>>,
+
     /// If set to `false`, then the rule will show an error when `devDependencies` are imported. Defaults to `true`.
     #[serde(skip_serializing_if = "Option::<_>::is_none")]
     pub dev_dependencies: Option<DependencyAvailability>,

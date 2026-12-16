@@ -65,6 +65,7 @@ declare_lint_rule! {
     /// ## Options
     ///
     /// This rule supports the following options:
+    /// - `ignore`: Skip checks for the listed package names and their subpaths. For example, use `"ignore": ["vscode"]` in extensions where Visual Studio Code provides the `vscode` module at runtime.
     /// - `devDependencies`: If set to `false`, then the rule will show an error when `devDependencies` are imported. Defaults to `true`.
     /// - `peerDependencies`: If set to `false`, then the rule will show an error when `peerDependencies` are imported. Defaults to `true`.
     /// - `optionalDependencies`: If set to `false`, then the rule will show an error when `optionalDependencies` are imported. Defaults to `true`.
@@ -83,7 +84,7 @@ declare_lint_rule! {
     /// }
     /// ```
     ///
-    /// You can also use an array of globs instead of literal booleans.
+    /// For the four dependency sections, you can also use an array of globs instead of literal booleans.
     /// When using an array of globs, the setting will be set to `true` (no errors reported)
     /// if the name of the file being linted (i.e. not the imported file/module) matches a single glob
     /// in the array, and `false` otherwise.
@@ -186,6 +187,9 @@ impl Rule for NoUndeclaredDependencies {
         let import_text = node.inner_string_text()?;
         let package_name = parse_package_name(import_text.text())?;
         if is_available(package_name)
+            || ctx.options().ignore.as_ref().is_some_and(|packages| {
+                packages.iter().any(|package| package == package_name)
+            })
             // Self package imports
             // TODO: we should also check that an `.` exports exists.
             // See https://nodejs.org/api/packages.html#self-referencing-a-package-using-its-name
