@@ -429,7 +429,7 @@ impl FromStr for Range {
         if input.contains("||") {
             let alternatives: Vec<_> = input
                 .split("||")
-                .map(parse_comparator_set)
+                .map(parse_comparator_set::<false>)
                 .collect::<Result<_, Self::Err>>()?;
             return if alternatives.contains(&Vec::new()) {
                 Ok(Self::Comparators(Vec::new()))
@@ -438,12 +438,54 @@ impl FromStr for Range {
             };
         }
 
-        parse_comparator_set(input).map(Self::Comparators)
+        parse_comparator_set::<false>(input).map(Self::Comparators)
     }
 }
 
-fn parse_comparator_set(mut input: &str) -> Result<Vec<Comparator>, RangeError> {
+impl Range {
+    /// Unlike the tolerant npm parser, require every alternative to constrain the host.
+    pub(crate) fn is_constrained_engine(input: &str) -> bool {
+        input
+            .split("||")
+            .all(|part| parse_comparator_set::<true>(part.trim()).is_ok_and(|set| !set.is_empty()))
+    }
+}
+
+/// Validate the entire wildcard suffix before the tolerant parser can discard it.
+fn engine_version_prefix(token: &str) -> Result<&str, RangeError> {
+    // A suffix can contain literal `x` identifiers. Validate the complete version
+    // before the tolerant wildcard parser can discard any part of it.
+    if token.contains(['-', '+']) {
+        token.parse::<Version>()?;
+        return Ok(token);
+    }
+
+    let mut prefix = token;
+    while let Some((rest, last)) = prefix.rsplit_once('.') {
+        if !is_wildcard(last) {
+            break;
+        }
+        prefix = rest;
+    }
+    if prefix.is_empty()
+        || prefix
+            .split('.')
+            .any(|part| part.is_empty() || is_wildcard(part))
+        || (prefix != token && count_dots(token) > 2)
+    {
+        return Err(RangeError::InvalidFormat);
+    }
+    Ok(prefix)
+}
+
+fn parse_comparator_set<const STRICT: bool>(
+    mut input: &str,
+) -> Result<Vec<Comparator>, RangeError> {
     if let Some((before, after)) = input.split_once(" - ") {
+        if STRICT {
+            engine_version_prefix(before)?;
+            engine_version_prefix(after)?;
+        }
         return parse_hyphen_range(before, after);
     }
 
@@ -464,13 +506,25 @@ fn parse_comparator_set(mut input: &str) -> Result<Vec<Comparator>, RangeError> 
             .find(char::is_whitespace)
             .unwrap_or(remainder.len());
         if version_end == 0 {
+            if STRICT && !input.is_empty() {
+                return Err(RangeError::InvalidFormat);
+            }
             break match err {
                 Some(err) if set.is_empty() => Err(err),
                 _ => Ok(set),
             };
         }
 
-        match parse_version_string(&mut set, operator, &remainder[..version_end]) {
+        let mut token = &remainder[..version_end];
+        if STRICT {
+            let prefix = engine_version_prefix(token)?;
+            if matches!(operator, RangeOperator::Caret) {
+                // Trailing wildcards have the same caret bounds as omitted components.
+                token = prefix;
+            }
+        }
+        match parse_version_string(&mut set, operator, token) {
+            Err(error) if STRICT => return Err(error),
             Ok(()) => {}
             Err(version_err) => err = Some(version_err),
         }
@@ -774,6 +828,44 @@ fn is_wildcard(component: &str) -> bool {
         .next()
         .is_some_and(|c| c == b'x' || c == b'X' || c == b'*')
         && chars.next().is_none()
+}
+
+#[test]
+fn constrained_engine_ranges() {
+    for range in [
+        "^1.80.0",
+        "^1.x.x",
+        "^1.X.X",
+        "^1.80.0-alpha.x.1",
+        "^1.80.0+build.x.1",
+        "^1.80.0-alpha.x+build.X",
+        "^1.*",
+        "^1.80.*",
+        "^1.80.x",
+        "^1.80.0 || ^2.0.0",
+    ] {
+        assert!(Range::is_constrained_engine(range), "{range}");
+    }
+    for range in [
+        "",
+        "*",
+        "x",
+        "X",
+        "||",
+        "^1.80.0 || *",
+        "^1.80.0 junk",
+        "bad ^1.0.0",
+        "1.x.junk",
+        "1.",
+        "^1.x.2",
+        "^1.80.0-alpha..1",
+        "^1.80.0+build..1",
+        "1.2.3.x",
+        "^1.0.0 >",
+    ] {
+        assert!(!Range::is_constrained_engine(range), "{range}");
+    }
+    assert!("^1.80.0 junk".parse::<Range>().is_ok());
 }
 
 #[cfg(test)]
