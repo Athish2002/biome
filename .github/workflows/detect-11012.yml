@@ -1,0 +1,39 @@
+name: Detect VS Code 11012
+on:
+  push:
+    branches: ['ci/detect-11012-0ccda566']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test noUndeclaredDependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          suite=(cargo test --locked -p biome_js_analyze --test spec_tests)
+          "${suite[@]}" -- --list > "$RUNNER_TEMP/tests"
+          filter=$(grep -Ei 'no_?undeclared_?dependencies.*extension.*: test "$RUNNER_TEMP/tests" | head -1 | sed -E 's/.*::(no_?undeclared_?dependencies)::.*/\1/I')
+          test -n "$filter"
+          dir=crates/biome_js_analyze/tests/specs/correctness/noUndeclaredDependencies
+          INSTA_UPDATE=new "${suite[@]}" -- "$filter" || test -f "$dir/extension.ts.snap.new"
+          for case in extension typesOnly invalidEngine otherImports wildcardEngine; do
+            snap="$dir/$case.ts.snap"
+            cat "$snap.new"
+            mv "$snap.new" "$snap"
+          done
+          INSTA_UPDATE=no "${suite[@]}" -- "$filter"
+          cargo test --locked -p biome_package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: detection-snapshots
+          path: crates/biome_js_analyze/tests/specs/correctness/noUndeclaredDependencies/*.ts.snap
+          if-no-files-found: error
