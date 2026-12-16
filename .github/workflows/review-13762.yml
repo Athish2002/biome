@@ -1,0 +1,30 @@
+name: Review 13762
+on:
+  push:
+    branches: ['ci/review-13762-v1']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          cargo test --locked -p biome_package
+          suite=(cargo test --locked -p biome_js_analyze --test spec_tests -- specs::correctness::no_undeclared_dependencies::)
+          dir=crates/biome_js_analyze/tests/specs/correctness/noUndeclaredDependencies
+          INSTA_UPDATE=new "${suite[@]}" || test -f "$dir/typesOnly.ts.snap.new"
+          for name in typesOnly mixedEngine caretEngine typesDependency noHost; do
+            snap="$dir/$name.ts.snap"
+            mv "$snap.new" "$snap"
+            echo "BEGIN-$name"
+            cat "$snap"
+            echo "END-$name"
+          done
+          INSTA_UPDATE=no "${suite[@]}"

@@ -429,7 +429,7 @@ impl FromStr for Range {
         if input.contains("||") {
             let alternatives: Vec<_> = input
                 .split("||")
-                .map(parse_comparator_set)
+                .map(parse_comparator_set::<false>)
                 .collect::<Result<_, Self::Err>>()?;
             return if alternatives.contains(&Vec::new()) {
                 Ok(Self::Comparators(Vec::new()))
@@ -438,11 +438,22 @@ impl FromStr for Range {
             };
         }
 
-        parse_comparator_set(input).map(Self::Comparators)
+        parse_comparator_set::<false>(input).map(Self::Comparators)
     }
 }
 
-fn parse_comparator_set(mut input: &str) -> Result<Vec<Comparator>, RangeError> {
+impl Range {
+    /// Unlike the tolerant npm parser, require every alternative to constrain the host.
+    pub(crate) fn is_constrained_engine(input: &str) -> bool {
+        input.split("||").all(|part| {
+            parse_comparator_set::<true>(part.trim()).is_ok_and(|set| !set.is_empty())
+        })
+    }
+}
+
+fn parse_comparator_set<const STRICT: bool>(
+    mut input: &str,
+) -> Result<Vec<Comparator>, RangeError> {
     if let Some((before, after)) = input.split_once(" - ") {
         return parse_hyphen_range(before, after);
     }
@@ -464,13 +475,28 @@ fn parse_comparator_set(mut input: &str) -> Result<Vec<Comparator>, RangeError> 
             .find(char::is_whitespace)
             .unwrap_or(remainder.len());
         if version_end == 0 {
+            if STRICT && !input.is_empty() {
+                return Err(RangeError::InvalidFormat);
+            }
             break match err {
                 Some(err) if set.is_empty() => Err(err),
                 _ => Ok(set),
             };
         }
 
-        match parse_version_string(&mut set, operator, &remainder[..version_end]) {
+        let mut token = &remainder[..version_end];
+        if STRICT && matches!(operator, RangeOperator::Caret) {
+            // A trailing wildcard has the same caret bounds as an omitted component.
+            if let Some((prefix, "x" | "X")) = token.rsplit_once('.') {
+                token = match prefix.split_once('.') {
+                    Some((major, "x" | "X")) => major,
+                    Some((_, minor)) if minor.contains('.') => return Err(RangeError::InvalidFormat),
+                    _ => prefix,
+                };
+            }
+        }
+        match parse_version_string(&mut set, operator, token) {
+            Err(error) if STRICT => return Err(error),
             Ok(()) => {}
             Err(version_err) => err = Some(version_err),
         }
@@ -779,3 +805,30 @@ fn is_wildcard(component: &str) -> bool {
 #[cfg(test)]
 #[path = "range.tests.rs"]
 mod tests;
+
+#[test]
+fn constrained_engine_ranges() {
+    for range in [
+        "^1.80.0",
+        "^1.x.x",
+        "^1.X.X",
+        "^1.80.x",
+        "^1.80.0 || ^2.0.0",
+    ] {
+        assert!(Range::is_constrained_engine(range), "{range}");
+    }
+    for range in [
+        "",
+        "*",
+        "x",
+        "X",
+        "||",
+        "^1.80.0 || *",
+        "^1.80.0 junk",
+        "bad ^1.0.0",
+        "^1.0.0 >",
+    ] {
+        assert!(!Range::is_constrained_engine(range), "{range}");
+    }
+    assert!("^1.80.0 junk".parse::<Range>().is_ok());
+}
