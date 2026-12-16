@@ -14,6 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: d11f14d1e0f5f2e4e9df17807dbeed5906e0018a
           persist-credentials: false
       - name: Test noUndeclaredDependencies
         shell: bash
@@ -21,17 +22,6 @@ jobs:
           set -euo pipefail
           suite=(cargo test --locked -p biome_js_analyze --test spec_tests)
           filter=specs::correctness::no_undeclared_dependencies::
-          dir=crates/biome_js_analyze/tests/specs/correctness/noUndeclaredDependencies
-          INSTA_UPDATE=new "${suite[@]}" -- "$filter" || test -f "$dir/extension.ts.snap.new"
-          for case in extension typesOnly invalidEngine otherImports wildcardEngine; do
-            snap="$dir/$case.ts.snap"
-            cat "$snap.new"
-            mv "$snap.new" "$snap"
-          done
-          INSTA_UPDATE=no "${suite[@]}" -- "$filter"
+          INSTA_UPDATE=no "${suite[@]}" -- "$filter" | tee "$RUNNER_TEMP/result"
+          grep -q '23 passed; 0 failed' "$RUNNER_TEMP/result"
           cargo test --locked -p biome_package
-      - uses: actions/upload-artifact@v4
-        with:
-          name: detection-snapshots
-          path: crates/biome_js_analyze/tests/specs/correctness/noUndeclaredDependencies/*.ts.snap
-          if-no-files-found: error
