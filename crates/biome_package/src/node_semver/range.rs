@@ -518,8 +518,11 @@ fn parse_comparator_set<const STRICT: bool>(
         let mut token = &remainder[..version_end];
         if STRICT {
             let prefix = engine_version_prefix(token)?;
-            if matches!(operator, RangeOperator::Caret) {
-                // Trailing wildcards have the same caret bounds as omitted components.
+            if matches!(
+                operator,
+                RangeOperator::Caret | RangeOperator::GreaterThanOrEqual
+            ) {
+                // Trailing wildcards have the same lower bound as omitted components.
                 token = prefix;
             }
         }
@@ -842,6 +845,10 @@ fn constrained_engine_ranges() {
         "^1.*",
         "^1.80.*",
         "^1.80.x",
+        ">=1.80.x",
+        ">=1.80.0",
+        ">=1.80.X",
+        ">=1.80.*",
         "^1.80.0 || ^2.0.0",
     ] {
         assert!(Range::is_constrained_engine(range), "{range}");
@@ -858,6 +865,8 @@ fn constrained_engine_ranges() {
         "1.x.junk",
         "1.",
         "^1.x.2",
+        ">=1.x.2",
+        ">=x",
         "^1.80.0-alpha..1",
         "^1.80.0+build..1",
         "1.2.3.x",
