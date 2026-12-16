@@ -737,10 +737,7 @@ impl<S> DeserializationVisitor<S> for PackageJsonVisitor {
                     result.has_vscode_engine = JsonValue::deserialize(ctx, &value, &key_text)
                         .as_ref()
                         .and_then(|engines| engines.as_object()?.get("vscode")?.as_string())
-                        .is_some_and(|version| {
-                            let range = version.as_str().trim();
-                            !range.is_empty() && range != "*" && Range::from_str(range).is_ok()
-                        });
+                        .is_some_and(|version| Range::is_constrained_engine(version.as_str()));
                 }
                 "exports" => {
                     if let Some(value) = JsonValue::deserialize(ctx, &value, &key_text) {

@@ -5,23 +5,7 @@ expression: typesOnly.ts
 ---
 # Input
 ```ts
+/* should not generate diagnostics */
 import * as vscode from "vscode";
-
-```
-
-# Diagnostics
-```
-typesOnly.ts:1:25 lint/correctness/noUndeclaredDependencies ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-  × Dependency vscode isn't specified in tests/specs/correctness/noUndeclaredDependencies/package.json.
-  
-  > 1 │ import * as vscode from "vscode";
-      │                         ^^^^^^^^
-    2 │ 
-  
-  i This could lead to errors.
-  
-  i Add the dependency in your manifest.
-  
 
 ```

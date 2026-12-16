@@ -1,8 +1,5 @@
 {
   "engines": {
     "vscode": "not-a-version"
-  },
-  "devDependencies": {
-    "@types/vscode": "*"
   }
 }
