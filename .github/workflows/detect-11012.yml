@@ -20,9 +20,7 @@ jobs:
         run: |
           set -euo pipefail
           suite=(cargo test --locked -p biome_js_analyze --test spec_tests)
-          "${suite[@]}" -- --list > "$RUNNER_TEMP/tests"
-          filter=$(grep -Ei 'no_?undeclared_?dependencies.*extension.*: test "$RUNNER_TEMP/tests" | head -1 | sed -E 's/.*::(no_?undeclared_?dependencies)::.*/\1/I')
-          test -n "$filter"
+          filter=specs::correctness::no_undeclared_dependencies::
           dir=crates/biome_js_analyze/tests/specs/correctness/noUndeclaredDependencies
           INSTA_UPDATE=new "${suite[@]}" -- "$filter" || test -f "$dir/extension.ts.snap.new"
           for case in extension typesOnly invalidEngine otherImports wildcardEngine; do
