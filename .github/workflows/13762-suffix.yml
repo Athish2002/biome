@@ -1,0 +1,28 @@
+name: Validate version suffixes
+on:
+  push:
+    branches: ['ci/13762-version-suffixes']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          p=crates/biome_package/src/node_semver/range.rs
+          git show HEAD^:"$p" > "$RUNNER_TEMP/old"
+          sed -i '/^fn engine_version_prefix/,/^}/d' "$p"
+          sed -n '/^fn engine_version_prefix/,/^}/p' "$RUNNER_TEMP/old" >> "$p"
+          if cargo test --locked -p biome_package constrained_engine_ranges > "$RUNNER_TEMP/before" 2>&1; then exit 1; fi
+          grep -F '^1.80.0-alpha.x.1' "$RUNNER_TEMP/before"
+          git restore -- "$p"
+          cargo test --locked -p biome_package
+          INSTA_UPDATE=no cargo test --locked -p biome_js_analyze --test spec_tests -- specs::correctness::no_undeclared_dependencies::

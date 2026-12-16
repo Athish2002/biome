@@ -453,6 +453,13 @@ impl Range {
 
 /// Validate the entire wildcard suffix before the tolerant parser can discard it.
 fn engine_version_prefix(token: &str) -> Result<&str, RangeError> {
+    // A suffix can contain literal `x` identifiers. Validate the complete version
+    // before the tolerant wildcard parser can discard any part of it.
+    if token.contains(['-', '+']) {
+        token.parse::<Version>()?;
+        return Ok(token);
+    }
+
     let mut prefix = token;
     while let Some((rest, last)) = prefix.rsplit_once('.') {
         if !is_wildcard(last) {
@@ -829,6 +836,9 @@ fn constrained_engine_ranges() {
         "^1.80.0",
         "^1.x.x",
         "^1.X.X",
+        "^1.80.0-alpha.x.1",
+        "^1.80.0+build.x.1",
+        "^1.80.0-alpha.x+build.X",
         "^1.*",
         "^1.80.*",
         "^1.80.x",
@@ -848,6 +858,8 @@ fn constrained_engine_ranges() {
         "1.x.junk",
         "1.",
         "^1.x.2",
+        "^1.80.0-alpha..1",
+        "^1.80.0+build..1",
         "1.2.3.x",
         "^1.0.0 >",
     ] {
